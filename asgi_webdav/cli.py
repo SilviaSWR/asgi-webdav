@@ -169,7 +169,7 @@ def serve(args: ServeArgs) -> None:
     except ImportError:
         print(
             "Please install ASGI web server implementation first.\n"
-            "  eg: pip install -U ASGIWebDAV[standalone]",
+            '  eg: pip install -U "ASGIWebDAV[standalone] @ git+https://github.com/SilviaSWR/asgi-webdav.git"',
             file=sys.stderr,
         )
         sys.exit(1)
