@@ -13,7 +13,7 @@ in practice). No secrets are hardcoded here.
 import os
 import sys
 
-import httpx
+import httpx2
 
 ENV_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "test.env"
@@ -33,7 +33,7 @@ def load_env(path: str) -> dict[str, str]:
 
 
 def obtain_access_token(env: dict[str, str]) -> str:
-    response = httpx.post(
+    response = httpx2.post(
         env["OIDC_TOKEN_URI"],
         data={
             "grant_type": "password",
@@ -61,7 +61,7 @@ def webdav_check(target_url: str, access_token: str) -> None:
 
     # PROPFIND on the collection is the real check: a 207 proves the
     # authenticated subject can actually see the directory.
-    propfind_resp = httpx.request(
+    propfind_resp = httpx2.request(
         "PROPFIND",
         target_url,
         headers={**headers, "Depth": "1"},
@@ -83,7 +83,7 @@ def webdav_check(target_url: str, access_token: str) -> None:
         print(f"  unexpected status, body: {propfind_resp.text[:500]}")
 
     # GET on the directory for completeness (dir-browser HTML or 200).
-    get_resp = httpx.get(target_url, headers=headers, timeout=30)
+    get_resp = httpx2.get(target_url, headers=headers, timeout=30)
     print(f"GET     {target_url} -> {get_resp.status_code}")
     if get_resp.status_code == 401:
         raise SystemExit("FAIL: GET returned 401 — token rejected or no permission")
@@ -94,7 +94,7 @@ def webdav_check(target_url: str, access_token: str) -> None:
 def test_invalid_token(target_url: str) -> None:
     print("\n--- Testing invalid token (garbage) ---")
     headers = {"Authorization": "Bearer not-a-valid-token"}
-    resp = httpx.request(
+    resp = httpx2.request(
         "PROPFIND", target_url, headers={**headers, "Depth": "1"}, timeout=30
     )
     print(f"PROPFIND (invalid token) -> {resp.status_code}")
@@ -108,7 +108,7 @@ def test_invalid_token(target_url: str) -> None:
 def test_anonymous_access(target_url: str) -> None:
     print("\n--- Testing anonymous access (no header) ---")
     # No Authorization header
-    resp = httpx.request("PROPFIND", target_url, headers={"Depth": "1"}, timeout=30)
+    resp = httpx2.request("PROPFIND", target_url, headers={"Depth": "1"}, timeout=30)
     print(f"PROPFIND (no header) -> {resp.status_code}")
     if resp.status_code not in (207, 200, 403):
         raise SystemExit(
