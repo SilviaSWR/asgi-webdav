@@ -78,7 +78,7 @@ async def healthy_origin() -> AsyncIterator[str]:
 def _make_provider(uri: str, client: Any = None) -> WebHDFSProvider:
     config = MagicMock()
     config.guess_type_extension.enable = False
-    provider = WebHDFSProvider(  # type: ignore[no-untyped-call]
+    provider = WebHDFSProvider(
         uri=uri,
         config=config,
         home_dir="/user",

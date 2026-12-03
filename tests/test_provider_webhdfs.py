@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx2
 import pytest
 
+import asgi_webdav.provider.webhdfs as webhdfs_module
 from asgi_webdav.config import Config
 from asgi_webdav.constants import (
     DAVDepth,
@@ -662,6 +663,109 @@ async def test_do_precheck_destination(
     assert response == (True, False, True)
 
 
+def _file_status_response(file_status: dict[str, Any]) -> MagicMock:
+    response = MagicMock()
+    response.status_code = 200
+    response.json = MagicMock(return_value={"FileStatus": file_status})
+    response.raise_for_status = MagicMock()
+    return response
+
+
+def _not_found_response() -> MagicMock:
+    response = MagicMock()
+    response.raise_for_status = MagicMock(
+        side_effect=httpx2.HTTPStatusError(
+            "not found", request=MagicMock(), response=MagicMock(status_code=404)
+        )
+    )
+    return response
+
+
+@pytest.mark.asyncio
+async def test_precheck_source_parent_not_found(
+    mock_provider: WebHDFSProvider, fake_request: DAVRequest
+) -> None:
+    mock_provider.client.get = AsyncMock(  # type: ignore[method-assign]
+        side_effect=[_not_found_response(), _file_status_response({"type": "FILE"})]
+    )
+
+    result = await mock_provider._precheck_source(fake_request)
+
+    assert result == (False, True, False)
+
+
+@pytest.mark.asyncio
+async def test_precheck_source_file_not_found(
+    mock_provider: WebHDFSProvider, fake_request: DAVRequest
+) -> None:
+    mock_provider.client.get = AsyncMock(  # type: ignore[method-assign]
+        side_effect=[
+            _file_status_response({"type": "DIRECTORY"}),
+            _not_found_response(),
+        ]
+    )
+
+    result = await mock_provider._precheck_source(fake_request)
+
+    assert result == (True, False, False)
+
+
+@pytest.mark.asyncio
+async def test_precheck_destination_parent_not_found(
+    mock_provider: WebHDFSProvider, fake_request: DAVRequest
+) -> None:
+    fake_request.dist_dst_path = DAVPath("/dir/dst.txt")
+    mock_provider.client.get = AsyncMock(side_effect=[_not_found_response()])  # type: ignore[method-assign]
+
+    result = await mock_provider._precheck_destination(fake_request)
+
+    assert result == (False, False, False)
+    # the destination itself is not looked up when its parent is missing
+    assert mock_provider.client.get.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_precheck_destination_file_not_found(
+    mock_provider: WebHDFSProvider, fake_request: DAVRequest
+) -> None:
+    fake_request.dist_dst_path = DAVPath("/dir/dst.txt")
+    mock_provider.client.get = AsyncMock(  # type: ignore[method-assign]
+        side_effect=[
+            _file_status_response({"type": "DIRECTORY"}),
+            _not_found_response(),
+        ]
+    )
+
+    result = await mock_provider._precheck_destination(fake_request)
+
+    assert result == (True, False, False)
+
+
+def test_provider_init_fails_without_httpx2(
+    monkeypatch: pytest.MonkeyPatch, mock_config: MagicMock
+) -> None:
+    # Import a second copy of the module while `httpx2` is not importable, so
+    # that the imported `webhdfs` module, used by the other tests, stays intact.
+    monkeypatch.setitem(sys.modules, "httpx2", None)
+    spec = importlib.util.spec_from_file_location(
+        "webhdfs_without_httpx2", Path(webhdfs_module.__file__)
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    assert module._HTTPX_AVAILABLE is False
+    with pytest.raises(DAVExceptionProviderInitFailed):
+        module.WebHDFSProvider(
+            uri="http://fake-hdfs:9870/webhdfs/v1",
+            config=mock_config,
+            home_dir="/user",
+            prefix="",
+            read_only=False,
+            ignore_property_extra=False,
+        )
+
+
 @pytest.mark.asyncio
 async def test_do_move(
     mock_provider: WebHDFSProvider, fake_request: DAVRequest
@@ -985,41 +1089,14 @@ def _ok_response(payload: dict[str, Any] | None = None) -> MagicMock:
     return response
 
 
-def _status_error(status_code: int = 404) -> httpx.HTTPStatusError:
-    return httpx.HTTPStatusError(
+def _status_error(status_code: int = 404) -> httpx2.HTTPStatusError:
+    return httpx2.HTTPStatusError(
         "error", request=MagicMock(), response=MagicMock(status_code=status_code)
     )
 
 
 def _url_endswith(url: str, suffix: str) -> bool:
     return url.split("?")[0].endswith(suffix)
-
-
-def test_optional_dependency_missing_raises_init_failed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import asgi_webdav.provider.webhdfs as webhdfs_module
-
-    # a None entry in sys.modules makes "import httpx" raise ImportError;
-    # load a private copy so the real module (and its classes) stay untouched
-    monkeypatch.setitem(sys.modules, "httpx", None)
-    spec = importlib.util.spec_from_file_location(
-        "_webhdfs_without_httpx", Path(webhdfs_module.__file__)
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    assert module._HTTPX_AVAILABLE is False
-    with pytest.raises(DAVExceptionProviderInitFailed):
-        module.WebHDFSProvider(
-            config=Config(),
-            prefix=DAVPath(),
-            uri="http://fake-hdfs:9870/webhdfs/v1",
-            home_dir=False,
-            read_only=False,
-            ignore_property_extra=False,
-        )
 
 
 def test_repr_is_uri(mock_provider: WebHDFSProvider) -> None:
