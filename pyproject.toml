@@ -51,6 +51,7 @@ full = { file = [
     # extra
     "requirements.d/ldap.txt",
     "requirements.d/webhdfs.txt",
+    "requirements.d/oidc.txt",
 ] }
 
 standalone = { file = "requirements.d/standalone.txt" }
